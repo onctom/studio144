@@ -1,0 +1,121 @@
+{
+  "version": 3,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 22,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "JUCE_DIR": "$env{JUCE_DIR}",
+        "STUDIO144_BUILD_TESTS": "OFF",
+        "STUDIO144_BUILD_PREVIEW": "OFF"
+      }
+    },
+    {
+      "name": "dev",
+      "displayName": "Developer (Debug + preview + tests)",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "STUDIO144_BUILD_TESTS": "ON",
+        "STUDIO144_BUILD_PREVIEW": "ON"
+      }
+    },
+    {
+      "name": "release",
+      "displayName": "Release (optimised app)",
+      "inherits": "base"
+    },
+    {
+      "name": "preview",
+      "displayName": "Release + preview renderer + tests",
+      "inherits": "base",
+      "cacheVariables": {
+        "STUDIO144_BUILD_TESTS": "ON",
+        "STUDIO144_BUILD_PREVIEW": "ON"
+      }
+    },
+    {
+      "name": "xcode",
+      "displayName": "Xcode (macOS)",
+      "inherits": "base",
+      "generator": "Xcode",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Darwin"
+      },
+      "binaryDir": "${sourceDir}/build/xcode",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
+      "name": "windows",
+      "displayName": "Visual Studio 2022 (Windows x64)",
+      "inherits": "base",
+      "generator": "Visual Studio 17 2022",
+      "architecture": "x64",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      },
+      "binaryDir": "${sourceDir}/build/windows",
+      "cacheVariables": {
+        "JUCE_DIR": "$env{JUCE_DIR}",
+        "STUDIO144_BUILD_TESTS": "OFF",
+        "STUDIO144_BUILD_PREVIEW": "OFF"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "dev",
+      "configurePreset": "dev"
+    },
+    {
+      "name": "release",
+      "configurePreset": "release"
+    },
+    {
+      "name": "preview",
+      "configurePreset": "preview",
+      "targets": ["Studio144", "Studio144Preview", "Studio144Tests"]
+    },
+    {
+      "name": "xcode",
+      "configurePreset": "xcode",
+      "configuration": "Debug"
+    },
+    {
+      "name": "windows",
+      "configurePreset": "windows",
+      "configuration": "Release"
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "dev",
+      "configurePreset": "dev",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "preview",
+      "configurePreset": "preview",
+      "output": {
+        "outputOnFailure": true
+      }
+    }
+  ]
+}

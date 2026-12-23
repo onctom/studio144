@@ -1,0 +1,118 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Debug build on Linux: engine tests plus a fresh interface screenshot.
+  test:
+    name: Tests (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ninja-build pkg-config xvfb \
+            libasound2-dev libfreetype6-dev libfontconfig1-dev \
+            libx11-dev libxcomposite-dev libxcursor-dev libxext-dev \
+            libxinerama-dev libxrandr-dev libxrender-dev libglu1-mesa-dev
+
+      - name: Cache JUCE
+        uses: actions/cache@v4
+        with:
+          path: build/dev/_deps/juce-src
+          key: juce-9.0.7-${{ runner.os }}
+
+      - name: Configure
+        run: cmake --preset dev
+
+      - name: Build
+        run: cmake --build --preset dev --parallel
+
+      - name: Run engine tests
+        run: ctest --preset dev --output-on-failure
+
+      - name: Render interface
+        run: |
+          xvfb-run -a ./build/dev/Studio144Preview_artefacts/Debug/Studio144Preview \
+            --out Docs/screenshot.png --scale 2 --no-plugins
+
+      - name: Upload screenshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: Studio144-screenshot
+          path: Docs/screenshot.png
+          if-no-files-found: error
+
+  # Release application for every supported desktop platform.
+  build:
+    name: Build (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux
+            os: ubuntu-latest
+            configure_preset: release
+            build_preset: release
+            artefacts: |
+              build/release/Studio144_artefacts/Release/Studio144
+          - name: macOS
+            os: macos-latest
+            configure_preset: release
+            build_preset: release
+            artefacts: |
+              build/release/Studio144_artefacts/Release/Studio144.app
+          - name: Windows
+            os: windows-latest
+            configure_preset: windows
+            build_preset: windows
+            artefacts: |
+              build/windows/Studio144_artefacts/Release/Studio144.exe
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ninja-build pkg-config \
+            libasound2-dev libfreetype6-dev libfontconfig1-dev \
+            libx11-dev libxcomposite-dev libxcursor-dev libxext-dev \
+            libxinerama-dev libxrandr-dev libxrender-dev libglu1-mesa-dev
+
+      - name: Install Ninja (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ninja
+
+      - name: Cache JUCE
+        uses: actions/cache@v4
+        with:
+          path: build/*/_deps/juce-src
+          key: juce-9.0.7-${{ runner.os }}
+
+      - name: Configure
+        run: cmake --preset ${{ matrix.configure_preset }}
+
+      - name: Build
+        run: cmake --build --preset ${{ matrix.build_preset }} --parallel
+
+      - name: Upload application
+        uses: actions/upload-artifact@v4
+        with:
+          name: Studio144-${{ matrix.name }}
+          path: ${{ matrix.artefacts }}
+          if-no-files-found: error

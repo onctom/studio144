@@ -1,0 +1,37 @@
+# Build trees
+build/
+build-*/
+cmake-build-*/
+out/
+install/
+
+# CMake user files
+CMakeUserPresets.json
+compile_commands.json
+
+# IDE and editor state
+.vs/
+.vscode/
+.idea/
+*.sln
+*.vcxproj*
+*.xcodeproj/
+*.xcworkspace/
+*.user
+*.suo
+*.code-workspace
+.cache/
+.clangd/
+
+# OS junk
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Local preview renders (the committed screenshot lives at Docs/screenshot.png)
+preview-*.png
+*.tmp
+*.log
+
+# macOS metadata
+._*
