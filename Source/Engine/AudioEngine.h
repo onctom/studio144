@@ -155,6 +155,21 @@ public:
     bool clearTrack (int track);
     /** Erases the audio/MIDI content between two timeline positions (in seconds), leaving timing intact. */
     bool clearTrackRange (int track, double startSeconds, double endSeconds);
+
+    //==========================================================================
+    // File import (drag and drop)
+    static bool isSupportedAudioFile (const juce::File& file);
+    static bool isSupportedMidiFile (const juce::File& file);
+    static bool isSupportedImportFile (const juce::File& file);
+    /**
+        Imports a WAV/AIFF/FLAC/OGG or MIDI (.mid/.midi) file into one track.
+        The track's mode is switched to AUDIO or MIDI to match the file, and
+        any existing take on that track is replaced. Returns false and fills
+        errorMessage without touching the track when the file cannot be read.
+    */
+    bool importFileToTrack (int track, const juce::File& file, juce::String& errorMessage);
+    /** Picks the best empty track for an import, or -1 if all tracks are occupied. */
+    int findImportTargetTrack (bool forMidi, int preferredTrack = -1) const;
     void setPreviewMeters (float track1, float track2, float track3, float track4,
                            float aux, float masterL, float masterR);
 

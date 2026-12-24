@@ -35,6 +35,11 @@ public:
     /** Drops the current range selection (used after loading / creating a project). */
     void clearSelection();
 
+    /** Returns the track index (0..3) whose lane contains a timeline-local point, or -1. */
+    int getTrackAtPoint (juce::Point<float> localPoint) const;
+    /** Lane rectangle (including its left label badge) in timeline-local coordinates. */
+    juce::Rectangle<float> getTrackArea (int track) const;
+
     std::function<void (double)> onSeek;
     /** track is 0..3, or -1 to clear every track. */
     std::function<void (int)> onClearTrack;

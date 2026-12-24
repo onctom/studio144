@@ -1121,6 +1121,56 @@ void MainPanel::paint (juce::Graphics& g)
     paintFooter (g);
 }
 
+int MainPanel::getTrackAtPointForDrop (juce::Point<float> panelPoint) const
+{
+    const auto timelinePoint = panelPoint - timeline.getPosition().toFloat();
+    return timeline.getTrackAtPoint (timelinePoint);
+}
+
+void MainPanel::setDropHighlight (bool active, int track, const juce::String& message)
+{
+    if (dropHighlightActive == active && dropHighlightTrack == track && dropHighlightMessage == message)
+        return;
+
+    dropHighlightActive = active;
+    dropHighlightTrack = track;
+    dropHighlightMessage = message;
+    repaint();
+}
+
+void MainPanel::paintOverChildren (juce::Graphics& g)
+{
+    if (! dropHighlightActive)
+        return;
+
+    // Highlight the destination lane while files are dragged over the timeline.
+    if (dropHighlightTrack >= 0)
+    {
+        const auto lane = timeline.getTrackArea (dropHighlightTrack)
+                              .translated (static_cast<float> (timeline.getX()),
+                                           static_cast<float> (timeline.getY()))
+                              .reduced (2.0f);
+        g.setColour (amber.withAlpha (0.18f));
+        g.fillRoundedRectangle (lane, 4.0f);
+        g.setColour (amber.withAlpha (0.95f));
+        g.drawRoundedRectangle (lane, 4.0f, 2.5f);
+    }
+
+    // High-contrast drop banner across the middle of the control surface.
+    const int bannerWidth = juce::jlimit (440, 920, dropHighlightMessage.length() * 11 + 90);
+    const juce::Rectangle<float> banner (static_cast<float> ((getWidth() - bannerWidth) / 2), 384.0f,
+                                         static_cast<float> (bannerWidth), 56.0f);
+    g.setColour (juce::Colours::black.withAlpha (0.45f));
+    g.fillRoundedRectangle (banner.translated (0.0f, 3.0f), 8.0f);
+    g.setColour (juce::Colour (0xf0181614));
+    g.fillRoundedRectangle (banner, 8.0f);
+    g.setColour (amber);
+    g.drawRoundedRectangle (banner, 8.0f, 2.0f);
+    g.setFont (theme::font (17.0f, 2, 0.10f));
+    g.setColour (creamBright);
+    g.drawText (dropHighlightMessage, banner, juce::Justification::centred, false);
+}
+
 void MainPanel::paintHeader (juce::Graphics& g)
 {
     // ---- Brand badge with the supplied oncTom logo ----------------------------------

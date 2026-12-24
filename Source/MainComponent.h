@@ -17,6 +17,7 @@ namespace studio144
     hosted plug-in editor windows.
 */
 class MainComponent final : public juce::Component,
+                            public juce::FileDragAndDropTarget,
                             private juce::Timer,
                             private juce::ChangeListener
 {
@@ -27,6 +28,13 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
     bool keyPressed (const juce::KeyPress&) override;
+
+    // External file drag-and-drop import (audio + MIDI).
+    bool isInterestedInFileDrag (const juce::StringArray& files) override;
+    void fileDragEnter (const juce::StringArray& files, int x, int y) override;
+    void fileDragMove (const juce::StringArray& files, int x, int y) override;
+    void fileDragExit (const juce::StringArray& files) override;
+    void filesDropped (const juce::StringArray& files, int x, int y) override;
 
 private:
     struct PluginWindowEntry
@@ -52,6 +60,10 @@ private:
     void confirmDiscardIfDirty (std::function<void()> action);
     void requestClearTrack (int track);
     void requestClearRange (int track, double startSeconds, double endSeconds);
+    void updateDropHighlight (const juce::StringArray& files, int x, int y);
+    void clearDropHighlight();
+    void performFileImport (const std::vector<juce::File>& files, int droppedTrack,
+                            const juce::StringArray& rejected);
     juce::File defaultParentFolder() const;
     juce::String suggestedProjectName() const;
 

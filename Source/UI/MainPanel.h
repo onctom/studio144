@@ -46,6 +46,10 @@ public:
     void clearTimelineSelection() { timeline.clearSelection(); }
     void triggerClearSelectedRange();
 
+    /** Drag-and-drop import helpers: which timeline lane is under a panel-space point, and overlay feedback. */
+    int getTrackAtPointForDrop (juce::Point<float> panelPoint) const;
+    void setDropHighlight (bool active, int track, const juce::String& message);
+
     /** Called at timer rate: meters, read-outs, slot states, timeline. */
     void refreshFromEngine();
     /** Called after project loads / resets: pulls every control from the engine. */
@@ -56,6 +60,7 @@ public:
     void setStatusExtra (const juce::String& message) { statusExtra = message; repaint (footerArea()); }
 
     void paint (juce::Graphics&) override;
+    void paintOverChildren (juce::Graphics&) override;
     void resized() override;
 
     /** For the preview renderer: choose which transport lamp is lit without running the engine. */
@@ -129,6 +134,11 @@ private:
     juce::String statusExtra;
     juce::String lastScanStatusText;
     float exportProgress = -1.0f;
+
+    // Drag-and-drop import overlay
+    bool dropHighlightActive = false;
+    int dropHighlightTrack = -1;
+    juce::String dropHighlightMessage;
 
     // Cached state to avoid needless repaints
     bool lastScanRunning = false;

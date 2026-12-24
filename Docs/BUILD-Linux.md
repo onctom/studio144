@@ -67,6 +67,14 @@ git clone --branch 9.0.7 --depth 1 https://github.com/juce-framework/JUCE.git ~/
 The first configure compiles JUCE's `juceaide` helper, which takes a minute or
 two. Later configures are fast.
 
+During configure on Linux, Studio144 applies a small compatibility patch to the
+JUCE source tree (`modules/juce_gui_basics/native/juce_DragAndDrop_linux.cpp`).
+JUCE 9.0.7 rejects incoming XDND drags that announce a protocol version above
+3, which is what GNOME/GTK file managers use today (version 5); without the
+patch the desktop shows the "forbidden" cursor when dragging files over the
+window. The patch is idempotent and only touches the version check and the
+`XdndFinished` reply.
+
 > JUCE 9 is dual-licensed under AGPLv3 and a commercial JUCE licence. Review
 > the JUCE licence before distributing binaries.
 

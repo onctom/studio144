@@ -32,8 +32,50 @@ if(NOT JUCE_DIR)
     endif()
 endif()
 
+# JUCE 9.0.7 rejects incoming Linux XDND drags whose protocol version is
+# greater than 3. Modern GNOME/GTK file managers announce version 5, which
+# makes the desktop show the "forbidden" cursor. The protocol is
+# forward-compatible, so accept any source version >= 3. Also fill in the
+# XdndFinished accepted flag and performed action expected by XDND 5 sources.
+function(studio144_patch_juce_drag_and_drop juce_root)
+    if(NOT UNIX OR APPLE)
+        return()
+    endif()
+
+    set(dnd_file "${juce_root}/modules/juce_gui_basics/native/juce_DragAndDrop_linux.cpp")
+    if(NOT EXISTS "${dnd_file}")
+        return()
+    endif()
+
+    file(READ "${dnd_file}" dnd_source)
+    set(dnd_changed FALSE)
+
+    set(old_guard "if (dndCurrentVersion < 3 || dndCurrentVersion > XWindowSystemUtilities::Atoms::DndVersion)")
+    string(FIND "${dnd_source}" "${old_guard}" guard_pos)
+    if(NOT guard_pos EQUAL -1)
+        string(REPLACE "${old_guard}" "if (dndCurrentVersion < 3)" dnd_source "${dnd_source}")
+        set(dnd_changed TRUE)
+    endif()
+
+    set(old_finish "msg.message_type = getAtoms().XdndFinished;")
+    string(FIND "${dnd_source}" "${old_finish}" finish_pos)
+    string(FIND "${dnd_source}" "msg.data.l[1] = 1;" finish_patch_pos)
+    if(NOT finish_pos EQUAL -1 AND finish_patch_pos EQUAL -1)
+        string(REPLACE "${old_finish}"
+            "${old_finish}\n        msg.data.l[1] = 1; // accepted\n        msg.data.l[2] = (long) getAtoms().XdndActionCopy;"
+            dnd_source "${dnd_source}")
+        set(dnd_changed TRUE)
+    endif()
+
+    if(dnd_changed)
+        file(WRITE "${dnd_file}" "${dnd_source}")
+        message(STATUS "Studio144: patched JUCE Linux XDND handler for protocol versions > 3")
+    endif()
+endfunction()
+
 if(JUCE_DIR)
     message(STATUS "Studio144: using local JUCE from ${JUCE_DIR}")
+    studio144_patch_juce_drag_and_drop("${JUCE_DIR}")
     add_subdirectory("${JUCE_DIR}" "${CMAKE_BINARY_DIR}/JUCE" EXCLUDE_FROM_ALL)
 else()
     message(STATUS "Studio144: fetching JUCE 9.0.7 from GitHub")
@@ -43,6 +85,7 @@ else()
         GIT_TAG 9.0.7
         GIT_SHALLOW TRUE)
     FetchContent_MakeAvailable(JUCE)
+    studio144_patch_juce_drag_and_drop("${juce_SOURCE_DIR}")
 endif()
 
 juce_add_binary_data(Studio144Assets
@@ -60,6 +103,7 @@ set(STUDIO144_ENGINE_SOURCES
     Source/Engine/AudioEngine.h
     Source/Engine/AudioEngine.cpp
     Source/Engine/PluginHost.cpp
+    Source/Engine/Import.cpp
     Source/Engine/ProjectIO.cpp)
 
 set(STUDIO144_UI_SOURCES

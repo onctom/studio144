@@ -100,6 +100,56 @@ void armOnly (AudioEngine& engine, int track)
         engine.setTrackArmed (t, t == track);
 }
 
+bool writeTestWav (const juce::File& file, double sampleRate, int channels, int numSamples,
+                   float leftValue, float rightValue)
+{
+    auto fileStream = file.createOutputStream();
+    if (fileStream == nullptr)
+        return false;
+
+    std::unique_ptr<juce::OutputStream> stream (std::move (fileStream));
+    juce::WavAudioFormat wav;
+    const auto options = juce::AudioFormatWriterOptions{}
+                             .withSampleRate (sampleRate)
+                             .withNumChannels (channels)
+                             .withBitsPerSample (24);
+    auto writer = wav.createWriterFor (stream, options);
+    if (writer == nullptr)
+        return false;
+
+    juce::AudioBuffer<float> buffer (channels, numSamples);
+    for (int ch = 0; ch < channels; ++ch)
+        buffer.clear (ch, 0, numSamples);
+    std::fill (buffer.getWritePointer (0), buffer.getWritePointer (0) + numSamples, leftValue);
+    if (channels > 1)
+        std::fill (buffer.getWritePointer (1), buffer.getWritePointer (1) + numSamples, rightValue);
+
+    const bool ok = writer->writeFromAudioSampleBuffer (buffer, 0, numSamples);
+    writer.reset();
+    return ok;
+}
+
+bool writeTestMidi (const juce::File& file, int ticksPerQuarterNote, int microsecondsPerQuarter)
+{
+    juce::MidiFile midi;
+    midi.setTicksPerQuarterNote (ticksPerQuarterNote);
+
+    juce::MidiMessageSequence sequence;
+    sequence.addEvent (juce::MidiMessage::tempoMetaEvent (microsecondsPerQuarter), 0.0);
+    sequence.addEvent (juce::MidiMessage::noteOn (1, 60, static_cast<juce::uint8> (100)), 0.0);
+    sequence.addEvent (juce::MidiMessage::controllerEvent (1, 7, 110), 240.0);
+    sequence.addEvent (juce::MidiMessage::noteOff (1, 60, static_cast<juce::uint8> (0)), 480.0);
+    midi.addTrack (sequence);
+
+    auto fileStream = file.createOutputStream();
+    if (fileStream == nullptr)
+        return false;
+    std::unique_ptr<juce::OutputStream> stream (std::move (fileStream));
+    const bool ok = midi.writeTo (*stream, 1);
+    stream.reset();
+    return ok;
+}
+
 //==============================================================================
 void testCountInMath()
 {
@@ -1022,6 +1072,151 @@ void testTapeClearing()
     }
 }
 
+void testFileImport()
+{
+    std::printf ("[file import]\n");
+
+    auto dir = makeTempDir ("import");
+    auto stereoWav = dir.getChildFile ("stereo.wav");
+    auto monoWav = dir.getChildFile ("mono.wav");
+    auto midiFile = dir.getChildFile ("phrase.mid");
+    auto badMidi = dir.getChildFile ("broken.mid");
+    auto textFile = dir.getChildFile ("notes.txt");
+
+    check (writeTestWav (stereoWav, 44100.0, 2, 4410, 0.5f, -0.25f), "test stereo WAV written");
+    check (writeTestWav (monoWav, 48000.0, 1, 9600, 0.25f, 0.25f), "test mono WAV written");
+    check (writeTestMidi (midiFile, 480, 500000), "test MIDI file written");
+    badMidi.replaceWithText ("not a midi file");
+    textFile.replaceWithText ("hello");
+
+    check (AudioEngine::isSupportedAudioFile (stereoWav), "WAV recognised as audio");
+    check (AudioEngine::isSupportedMidiFile (midiFile), "MID recognised as MIDI");
+    check (! AudioEngine::isSupportedMidiFile (stereoWav), "WAV is not treated as MIDI");
+    check (! AudioEngine::isSupportedImportFile (textFile), "text file is not a supported import");
+    check (AudioEngine::isSupportedAudioFile (juce::File ("/tmp/loop.FLAC")), "extension matching is case-insensitive");
+
+    AudioEngine engine (false, false);
+    engine.prepareDsp (48000.0, 256, 2, 2);
+    engine.markClean();
+
+    juce::String error;
+    check (engine.importFileToTrack (0, stereoWav, error), "import stereo WAV into track 1");
+    check (engine.isDirty(), "importing marks the session dirty");
+    auto clip = engine.getAudioClip (0);
+    check (clip != nullptr, "imported audio clip exists on track 1");
+    if (clip != nullptr)
+    {
+        check (clip->sampleRate == 44100.0, "imported audio keeps its source sample rate");
+        check (clip->audio.getNumChannels() == 2 && clip->audio.getNumSamples() == 4410,
+               "imported audio clip has stereo samples at source length");
+        checkNear (clip->audio.getSample (0, 100), 0.5, 1.0e-4, "left channel imported");
+        checkNear (clip->audio.getSample (1, 100), -0.25, 1.0e-4, "right channel imported");
+        checkNear (clip->lengthSeconds(), 0.1, 1.0e-6, "imported clip length matches file length");
+    }
+    check (engine.getMidiClip (0) == nullptr, "audio import leaves no MIDI clip");
+    check (engine.getTrackMode (0) == TrackMode::audio, "audio import keeps audio mode");
+
+    check (engine.importFileToTrack (1, monoWav, error), "import mono WAV into track 2");
+    auto monClip = engine.getAudioClip (1);
+    check (monClip != nullptr && monClip->audio.getNumChannels() == 2, "mono import is expanded to stereo");
+    if (monClip != nullptr && monClip->audio.getNumSamples() > 0)
+    {
+        checkNear (monClip->audio.getSample (0, 50), 0.25, 1.0e-4, "mono left sample imported");
+        checkNear (monClip->audio.getSample (1, 50), 0.25, 1.0e-4, "mono right channel duplicates left");
+    }
+
+    // Import a MIDI file onto an audio-mode track: mode switches to MIDI.
+    check (engine.importFileToTrack (2, midiFile, error), "import MIDI into track 3");
+    check (engine.getTrackMode (2) == TrackMode::midi, "MIDI import switches the track to MIDI mode");
+    check (engine.getAudioClip (2) == nullptr, "MIDI import leaves no audio clip");
+    auto midiClip = engine.getMidiClip (2);
+    check (midiClip != nullptr, "imported MIDI clip exists on track 3");
+    if (midiClip != nullptr)
+    {
+        check (midiClip->events.size() == 3, "MIDI import keeps note and controller events and drops meta events");
+        checkNear (midiClip->lengthSeconds, 0.5, 1.0e-6, "MIDI import converts ticks to seconds at the file tempo");
+        bool hasNoteOn = false, hasNoteOff = false, hasCc = false;
+        for (const auto& ev : midiClip->events)
+        {
+            const int kind = ev.status & 0xF0;
+            if (kind == 0x90 && ev.data1 == 60 && ev.data2 == 100 && ev.timeSamples == 0)
+                hasNoteOn = true;
+            if ((kind == 0x80 || (kind == 0x90 && ev.data2 == 0))
+                && ev.data1 == 60 && ev.timeSamples == 24000)
+                hasNoteOff = true;
+            if (kind == 0xB0 && ev.data1 == 7 && ev.data2 == 110 && ev.timeSamples == 12000)
+                hasCc = true;
+        }
+        check (hasNoteOn, "imported note-on lands at 0 s");
+        check (hasCc, "imported controller lands at 0.25 s (12000 samples at 48 kHz)");
+        check (hasNoteOff, "imported note-off lands at 0.5 s (24000 samples at 48 kHz)");
+    }
+
+    // MIDI -> audio on the same track clears the old MIDI clip and switches mode back.
+    check (engine.importFileToTrack (2, monoWav, error), "audio import replaces a MIDI take");
+    check (engine.getTrackMode (2) == TrackMode::audio, "audio import switches the track back to audio mode");
+    check (engine.getAudioClip (2) != nullptr && engine.getMidiClip (2) == nullptr,
+           "audio replacement clears the previous MIDI clip");
+
+    // Import MIDI on a track that already has audio.
+    check (engine.importFileToTrack (0, midiFile, error), "MIDI import replaces an audio take");
+    check (engine.getTrackMode (0) == TrackMode::midi, "track mode follows replacement MIDI import");
+    check (engine.getAudioClip (0) == nullptr && engine.getMidiClip (0) != nullptr,
+           "MIDI replacement clears the previous audio clip");
+
+    // Failures must leave the destination track untouched.
+    auto beforeMidi = engine.getMidiClip (0);
+    check (! engine.importFileToTrack (0, badMidi, error), "corrupt MIDI import fails");
+    check (error.isNotEmpty(), "corrupt MIDI reports an error");
+    check (engine.getMidiClip (0) == beforeMidi, "failed MIDI import leaves the existing take untouched");
+
+    auto beforeMono = engine.getAudioClip (1);
+    check (! engine.importFileToTrack (1, textFile, error), "unsupported file import fails");
+    check (error.isNotEmpty(), "unsupported file reports an error");
+    check (engine.getAudioClip (1) == beforeMono, "failed import leaves the existing take untouched");
+    check (! engine.importFileToTrack (9, monoWav, error), "invalid destination track is rejected");
+    check (! engine.importFileToTrack (1, dir.getChildFile ("missing.wav"), error), "missing file is rejected");
+
+    // Target picking.
+    AudioEngine picker (false, false);
+    picker.prepareDsp (48000.0, 256, 2, 2);
+    check (picker.findImportTargetTrack (false) == 0, "empty session offers track 1 first");
+    picker.installSyntheticAudioClip (0, 0.1, 220.0);
+    check (picker.findImportTargetTrack (false) == 1, "occupied track 1 is skipped for the next empty track");
+    picker.installSyntheticAudioClip (1, 0.1, 220.0);
+    picker.installSyntheticAudioClip (2, 0.1, 220.0);
+    picker.installSyntheticAudioClip (3, 0.1, 220.0);
+    check (picker.findImportTargetTrack (false) == -1, "all full tracks report no free target");
+    check (picker.findImportTargetTrack (true, 2) == 2, "explicit drop track is honoured");
+
+    // Imported takes survive project save/load.
+    AudioEngine session (false, false);
+    session.prepareDsp (48000.0, 256, 2, 2);
+    juce::String error2;
+    check (session.importFileToTrack (0, stereoWav, error2), "session import audio");
+    check (session.importFileToTrack (3, midiFile, error2), "session import MIDI");
+    juce::String projectError;
+    check (session.createProjectInFolder ("Import Session", dir, projectError), "import project folder created");
+    check (session.saveProject (projectError), "import project saved");
+    AudioEngine reloaded (false, false);
+    reloaded.prepareDsp (48000.0, 256, 2, 2);
+    check (reloaded.loadProject (session.getProjectFile(), projectError), "import project reloaded");
+    auto reloadedAudio = reloaded.getAudioClip (0);
+    check (reloadedAudio != nullptr && reloadedAudio->audio.getNumSamples() == 4410,
+           "imported audio clip reloads with its length");
+    if (reloadedAudio != nullptr && reloadedAudio->audio.getNumSamples() > 100)
+    {
+        checkNear (reloadedAudio->audio.getSample (0, 100), 0.5, 1.0e-4, "reloaded audio left channel matches");
+        checkNear (reloadedAudio->audio.getSample (1, 100), -0.25, 1.0e-4, "reloaded audio right channel matches");
+    }
+    check (reloaded.getTrackMode (3) == TrackMode::midi, "imported MIDI track reloads in MIDI mode");
+    auto reloadedMidi = reloaded.getMidiClip (3);
+    check (reloadedMidi != nullptr && reloadedMidi->events.size() == 3,
+           "imported MIDI clip reloads with its events");
+
+    dir.deleteRecursively();
+}
+
 void testDataModel()
 {
     std::printf ("[data model helpers]\n");
@@ -1051,6 +1246,7 @@ int main()
     testExport();
     testProjectRoundtrip();
     testTapeClearing();
+    testFileImport();
     testTransportPlayHeadSync();
     testPluginHosting();
     testRenderStress();

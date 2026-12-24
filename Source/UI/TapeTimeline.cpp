@@ -229,6 +229,21 @@ juce::Rectangle<float> TapeTimeline::getLaneArea (int lane) const
                                    grid.getWidth(), laneH);
 }
 
+int TapeTimeline::getTrackAtPoint (juce::Point<float> localPoint) const
+{
+    for (int t = 0; t < kNumTracks; ++t)
+        if (getTrackArea (t).contains (localPoint))
+            return t;
+    return -1;
+}
+
+juce::Rectangle<float> TapeTimeline::getTrackArea (int track) const
+{
+    if (! juce::isPositiveAndBelow (track, kNumTracks))
+        return {};
+    return getLaneArea (track).withLeft (0.0f);
+}
+
 float TapeTimeline::timeToX (double seconds) const
 {
     const auto grid = getGridArea();

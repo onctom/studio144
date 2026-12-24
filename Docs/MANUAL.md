@@ -276,6 +276,16 @@ Studio144 provides non-undoable tape edits. Every erase asks for confirmation fi
 
 Range erasing preserves timing. On an audio take the samples inside the range are zeroed, leaving the clip length and the audio before and after the range in place. On a MIDI take, events inside the range are removed; notes that started before the range are terminated at its start, notes whose note-on falls inside the range are dropped together with their note-off, and if no notes remain the MIDI clip is removed. A range that covers an entire clip clears that clip. Ranges that lie completely outside a clip report that nothing changed.
 
+### Importing audio and MIDI files
+
+Drag files from your file manager and drop them onto the Studio144 window to import them as takes:
+
+- **Supported files**: audio in `WAV`, `AIFF/AIF`, `FLAC` or `OGG` format (`.wav`, `.wave`, `.aif`, `.aiff`, `.aifc`, `.flac`, `.ogg`, `.oga`), and MIDI in `.mid` or `.midi` format. Audio is imported as a stereo clip at its source sample rate (mono files are duplicated to both channels); files longer than 10 minutes are rejected. MIDI files are merged across all their tracks, tempo events are converted to seconds using the file's own tempo map, and meta/sysex messages are dropped.
+- **Drop on a lane**: dropping onto one of the four timeline lanes imports into that track. The track's **AUDIO / MIDI** mode switches automatically to match the file. If the lane already has a take, Studio144 asks for confirmation before replacing it.
+- **Drop anywhere else**: dropping on the mixer, header or empty window area auto-assigns the file to the first empty track in the matching mode (or the next completely empty track). Dropping several files at once fills successive empty tracks; any file that cannot be placed is reported in the footer status line.
+- **Feedback and editing**: while dragging over the window, the destination lane is outlined in amber and a banner reports the target (`TRACK N` or `AUTO-ASSIGN`). Supported drops mark the project **MODIFIED** so the imported take is written into the project folder on the next **SAVE**. Imported takes behave like recorded takes: they play, mix, export and can be erased with the timeline tools. Importing is disabled while the transport is counting in or recording.
+- **Unsupported files**: text files, unsupported audio codecs, corrupt MIDI files and missing files are rejected with a status/alert message, and any existing take on the destination track is left untouched.
+
 Clips are stored on their track with their recorded sample rate and length. If the audio device runs at a different sample rate than a clip was recorded at, clip audio is converted linearly on playback and MIDI event times are rescaled to match the new rate.
 
 ---

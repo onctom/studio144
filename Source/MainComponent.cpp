@@ -235,6 +235,191 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
 }
 
 //==============================================================================
+// Drag-and-drop audio / MIDI import
+bool MainComponent::isInterestedInFileDrag (const juce::StringArray& files)
+{
+    for (const auto& path : files)
+        if (AudioEngine::isSupportedImportFile (juce::File (path)))
+            return true;
+    return false;
+}
+
+void MainComponent::updateDropHighlight (const juce::StringArray& files, int x, int y)
+{
+    int supportedCount = 0;
+    for (const auto& path : files)
+        if (AudioEngine::isSupportedImportFile (juce::File (path)))
+            ++supportedCount;
+
+    if (supportedCount == 0)
+    {
+        clearDropHighlight();
+        return;
+    }
+
+    const auto panelPoint = panel.getLocalPoint (this, juce::Point<int> (x, y)).toFloat();
+    const int track = panel.getTrackAtPointForDrop (panelPoint);
+    const auto dot = juce::String::fromUTF8 ("  \xC2\xB7  ");
+    const auto countText = juce::String (supportedCount) + (supportedCount == 1 ? " FILE" : " FILES");
+
+    juce::String message;
+    if (track >= 0)
+    {
+        const bool occupied = engine.getAudioClip (track) != nullptr || engine.getMidiClip (track) != nullptr;
+        message = "DROP TO IMPORT " + countText + dot + "TRACK " + juce::String (track + 1)
+                + (occupied ? dot + "REPLACE TAKE" : juce::String());
+    }
+    else
+    {
+        message = "DROP TO IMPORT " + countText + dot + "AUTO-ASSIGN TO AN EMPTY TRACK";
+    }
+
+    panel.setDropHighlight (true, track, message);
+}
+
+void MainComponent::clearDropHighlight()
+{
+    panel.setDropHighlight (false, -1, {});
+}
+
+void MainComponent::fileDragEnter (const juce::StringArray& files, int x, int y)
+{
+    updateDropHighlight (files, x, y);
+}
+
+void MainComponent::fileDragMove (const juce::StringArray& files, int x, int y)
+{
+    updateDropHighlight (files, x, y);
+}
+
+void MainComponent::fileDragExit (const juce::StringArray&)
+{
+    clearDropHighlight();
+}
+
+void MainComponent::performFileImport (const std::vector<juce::File>& files, int droppedTrack,
+                                       const juce::StringArray& rejected)
+{
+    int imported = 0;
+    int failed = rejected.size();
+    juce::StringArray importedText;
+    juce::StringArray errors;
+
+    for (const auto& name : rejected)
+        errors.add (name + ": unsupported file type");
+
+    for (std::size_t i = 0; i < files.size(); ++i)
+    {
+        const auto& file = files[i];
+        const bool isMidi = AudioEngine::isSupportedMidiFile (file);
+
+        const int target = (i == 0 && juce::isPositiveAndBelow (droppedTrack, kNumTracks))
+                               ? droppedTrack
+                               : engine.findImportTargetTrack (isMidi, -1);
+
+        if (target < 0)
+        {
+            ++failed;
+            errors.add (file.getFileName() + ": all four tracks already have takes");
+            continue;
+        }
+
+        juce::String error;
+        if (engine.importFileToTrack (target, file, error))
+        {
+            ++imported;
+            importedText.add ("TRK " + juce::String (target + 1) + " <- " + file.getFileName());
+        }
+        else
+        {
+            ++failed;
+            errors.add (file.getFileName() + ": "
+                        + (error.isNotEmpty() ? error : juce::String ("import failed")));
+        }
+    }
+
+    panel.refreshFromEngine();
+
+    if (imported > 0)
+    {
+        auto message = "Imported " + juce::String (imported)
+                     + (imported == 1 ? " file: " : " files: ")
+                     + importedText.joinIntoString (", ");
+        if (failed > 0)
+            message += "; " + juce::String (failed) + " skipped (" + errors.joinIntoString ("; ") + ")";
+
+        panel.setStatusMessage (message, failed > 0);
+        panel.setAlert (juce::String::fromUTF8 ("IMPORTED  \xC2\xB7  ") + juce::String (imported)
+                            + (imported == 1 ? " FILE" : " FILES"), false, 3000);
+    }
+    else
+    {
+        const auto message = errors.isEmpty() ? juce::String ("No files were imported.")
+                                              : errors.joinIntoString ("; ");
+        panel.setStatusMessage (message, true);
+        panel.setAlert ("IMPORT FAILED", true, 4500);
+        showErrorAlert ("IMPORT FILES", message, this);
+    }
+}
+
+void MainComponent::filesDropped (const juce::StringArray& files, int x, int y)
+{
+    clearDropHighlight();
+    engine.finalizeIfNeeded();
+
+    const auto mode = engine.getTransportMode();
+    if (mode == TransportMode::countIn || mode == TransportMode::recording)
+    {
+        panel.setStatusMessage ("Stop the recording pass before importing files.", true);
+        panel.setAlert ("RECORDING IN PROGRESS", true, 3000);
+        return;
+    }
+
+    std::vector<juce::File> supported;
+    juce::StringArray rejected;
+    for (const auto& path : files)
+    {
+        const juce::File file (path);
+        if (file.existsAsFile() && AudioEngine::isSupportedImportFile (file))
+            supported.push_back (file);
+        else
+            rejected.add (file.getFileName());
+    }
+
+    if (supported.empty())
+    {
+        const auto message = "Unsupported file type. Drop WAV, AIFF, FLAC, OGG or MIDI files.";
+        panel.setStatusMessage (message, true);
+        panel.setAlert ("UNSUPPORTED FILE", true, 3500);
+        return;
+    }
+
+    const auto panelPoint = panel.getLocalPoint (this, juce::Point<int> (x, y)).toFloat();
+    const int droppedTrack = panel.getTrackAtPointForDrop (panelPoint);
+
+    if (juce::isPositiveAndBelow (droppedTrack, kNumTracks)
+        && (engine.getAudioClip (droppedTrack) != nullptr || engine.getMidiClip (droppedTrack) != nullptr))
+    {
+        auto filesPtr = std::make_shared<std::vector<juce::File>> (supported);
+        auto rejectedPtr = std::make_shared<juce::StringArray> (rejected);
+        const auto message = "Track " + juce::String (droppedTrack + 1)
+                           + " already has a take. Replace it with the dropped file"
+                           + (supported.size() > 1 ? juce::String (" (remaining files go to empty tracks)") : juce::String())
+                           + "? This cannot be undone.";
+        showConfirmAlert ("REPLACE TAKE ON TRACK " + juce::String (droppedTrack + 1), message,
+                          "REPLACE TAKE", "CANCEL", this,
+                          [this, filesPtr, rejectedPtr, droppedTrack] (bool confirmed)
+                          {
+                              if (confirmed && filesPtr != nullptr && rejectedPtr != nullptr)
+                                  performFileImport (*filesPtr, droppedTrack, *rejectedPtr);
+                          });
+        return;
+    }
+
+    performFileImport (supported, droppedTrack, rejected);
+}
+
+//==============================================================================
 juce::File MainComponent::defaultParentFolder() const
 {
     if (engine.hasProjectFolder())

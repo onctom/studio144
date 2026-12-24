@@ -16,6 +16,7 @@ The interface is a fixed 1500 × 900 control surface that scales cleanly when th
 - **Analogue-style channel strip**: input trim, low/high shelving EQ (120 Hz and 8 kHz, ±12 dB), fader, stereo balance pan, post-fader aux send, VU meter and 12-segment LED peak ladder.
 - **Send/return bus and master section** with their own inserts, returns, metering and output gain.
 - **Tape timeline**: four lanes with waveform envelopes, MIDI note blocks, armed markers, count-in overlay, a live recording ghost, and click/drag seeking. Each lane has a **CLR** key to erase a whole track; drag the ruler (or Shift-drag a lane) to select a time range and clear that chunk with **CLEAR RANGE**, `Del`, or the right-click menu (across all tracks or on one lane only).
+- **Drag-and-drop import**: drop WAV, AIFF, FLAC or OGG audio and `.mid`/`.midi` files from the file manager onto the window. Dropping on a lane targets that track (switching AUDIO/MIDI mode to match and confirming before replacing a take); dropping elsewhere auto-fills the next empty track. An amber overlay previews the destination while dragging.
 - **24-bit stereo WAV mixdown** rendered offline from the complete graph, with a 2.0 s tail.
 - **Project management**: name a session, create its folder, save, and reopen later. Creating a **NEW** project starts a clean session with all old tracks and clips cleared. A project folder holds a readable JSON session file plus the recorded 24-bit WAV takes.
 - **Settings** for audio and MIDI interfaces, persisted between launches, plus background scanning of the plug-in library. Rescans rebuild the library from the plug-ins currently installed, so removed plug-ins drop off the list.
@@ -28,9 +29,10 @@ The interface is a fixed 1500 × 900 control surface that scales cleanly when th
 3. On a track strip choose **AUDIO** or **MIDI**. In AUDIO mode pick the input routing from the combo box; in MIDI mode pick **MIDI OMNI** or a channel.
 4. Press **ARM** on one or more tracks (track 1 starts armed). While stopped, every armed or unarmed strip auditions its live input; while rolling, only armed tracks take live input or MIDI.
 5. Press **REC**. Two bars of count-in clicks play first; recording then starts from 00:00.00. Press **STOP**, **REC** or the space bar to end the take (maximum 3:00 per pass).
-6. Click an empty insert slot to open the **Plug-in Patchbay**, or click **PLUG-INS** in the header. Click a loaded slot to open its editor; right-click a slot to replace, bypass, enable or remove its plug-in.
-7. Press **SAVE**, enter a session name and parent folder, and Studio144 creates the project folder and writes the session.
-8. Press **EXPORT MIX** to render the four-track mix to a 24-bit stereo WAV file.
+6. To import existing material, drag WAV/AIFF/FLAC/OGG audio or MIDI files from your file manager onto the window: drop on a timeline lane for a specific track, or anywhere else to fill the next empty track.
+7. Click an empty insert slot to open the **Plug-in Patchbay**, or click **PLUG-INS** in the header. Click a loaded slot to open its editor; right-click a slot to replace, bypass, enable or remove its plug-in.
+8. Press **SAVE**, enter a session name and parent folder, and Studio144 creates the project folder and writes the session.
+9. Press **EXPORT MIX** to render the four-track mix to a 24-bit stereo WAV file.
 
 The full workflow, routing rules, mixer details and file format are described in **[Docs/MANUAL.md](Docs/MANUAL.md)**.
 
@@ -121,11 +123,12 @@ on.
 
 ### Tests
 
-The engine test executable runs 241 checks without an audio device: routing,
+The engine test executable runs 300 checks without an audio device: routing,
 count-in timing, recording finalisation, EQ, aux bus, master clamp, MIDI
-filtering, project reset, clear-track and clear-range editing, plug-in library
-rescanning and loading (when test plug-ins are installed), project save/load
-and offline mixdown.
+filtering, project reset, clear-track and clear-range editing, audio/MIDI file
+import (mode switching, error handling and project round-trips), plug-in
+library rescanning and loading (when test plug-ins are installed), project
+save/load and offline mixdown.
 
 ```sh
 ./build/dev/Studio144Tests_artefacts/Debug/Studio144Tests
@@ -152,11 +155,11 @@ headless render. The committed `Docs/screenshot.png` was rendered this way.
 
 ```text
 Assets/                     Embedded oncTom logo and Barlow Condensed fonts (OFL)
-Source/Engine/              Real-time audio engine, plug-in host, project I/O
+Source/Engine/              Real-time audio engine, plug-in host, project I/O, audio/MIDI import
 Source/UI/                  Theme, look-and-feel, widgets, timeline, dialogs, panels
 Source/MainComponent.*      Window content: scaling, timers, dialogs, plug-in editors
 Source/Main.cpp             JUCE application and main document window
-Source/Tests/               Headless engine tests (241 checks)
+Source/Tests/               Headless engine tests (300 checks)
 Source/Tools/               Off-screen preview renderer
 Docs/                       Build guides, user manual, screenshot
 Scripts/                    One-step build scripts for Linux, macOS and Windows
